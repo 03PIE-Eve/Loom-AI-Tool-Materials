@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "kind": "service",
+  "name": "Loom AI Materials",
+  "publisher": "Loom AI",
+  "categories": [
+    "Workspace"
+  ],
+  "description": "Accept an authorized immutable text or Markdown snapshot and return its content and reference."
+}
