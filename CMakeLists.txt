@@ -12,7 +12,7 @@ target_include_directories(loom_ai_tool_materials_service PUBLIC src)
 plugin_runtime_add_qt_plugin(loom_ai_tool_materials SOURCE src/plugin.cpp MODULE_ID org.loom.ai.tool.materials
     PLUGIN_ID loom.ai.tool.materials MODULE_VERSION ${PROJECT_VERSION})
 target_link_libraries(loom_ai_tool_materials PRIVATE loom_ai_tool_materials_service)
-plugin_runtime_add_extension_package(loom_ai_tool_materials PACKAGE_JSON package.json README README.md)
+plugin_runtime_add_extension_package(loom_ai_tool_materials RELEASE PACKAGE_JSON package.json README README.md)
 include(CTest)
 if(BUILD_TESTING)
     add_subdirectory(tests)
