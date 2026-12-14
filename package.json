@@ -1,10 +1,15 @@
 {
-  "formatVersion": 1,
+  "formatVersion": 2,
   "kind": "service",
   "name": "Loom AI Materials",
   "publisher": "Loom AI",
   "categories": [
     "Workspace"
   ],
-  "description": "Accept an authorized immutable text or Markdown snapshot and return its content and reference."
+  "description": "Accept an authorized immutable text or Markdown snapshot and return its content and reference.",
+  "repository": "https://github.com/03PIE-Eve/Loom-AI-Tool-Materials",
+  "updateSource": {
+    "repository": "https://github.com/03PIE-Eve/Loom-AI-Tool-Materials",
+    "repositoryId": 1489706734
+  }
 }
