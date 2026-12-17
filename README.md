@@ -4,7 +4,7 @@ Materials reads a single authorized text or Markdown snapshot and returns its co
 
 ## Distribution
 
-This revision targets Loom 1.1.0 (Workbench contract 7). The [build](CMakeLists.txt) requires PluginRuntime 0.4.0 exactly and a compatible LoomAiContracts 2.x package starting at 2.0. Use 2.10.0 for the released eight-plugin combination. Loom 2.0 requires a new contract 8 build and separate validation. Its Qt plugin ID is `loom.ai.tool.materials`. Select MSVC x64 and Qt 5.15.2 and set `PLUGIN_RUNTIME_WORKBENCH_SDK`, `PLUGIN_RUNTIME_QT5152_ROOT` and `LOOM_AI_CONTRACTS` to the installation prefixes.
+Build against Workbench SDK 2.1.0 (contract 8), PluginRuntime 0.5.0 and LoomAiContracts 3.0.0 exactly. Restart the workbench to activate an update. Its Qt plugin ID is `loom.ai.tool.materials`. Select MSVC x64 and Qt 5.15.2 and set `PLUGIN_RUNTIME_WORKBENCH_SDK`, `PLUGIN_RUNTIME_QT5152_ROOT` and `LOOM_AI_CONTRACTS` to the installation prefixes.
 
 ```powershell
 cmake --preset msvc-release
