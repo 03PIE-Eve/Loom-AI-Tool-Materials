@@ -88,6 +88,35 @@ Active inspect(Workbench& bench, const extensions::Package& installed, const ext
     return {state.generation, instance, path, reader};
 }
 
+/** @brief 核对真实服务图。Harness 保留原连接及父节点，只有激活代次前进。 */
+std::optional<InstanceSnapshot> inspectBindings(Kernel& kernel, const Active& active, bool harness,
+                                                const std::optional<InstanceSnapshot>& prior = {})
+{
+    const auto graph = kernel.services().dependencyGraph().value();
+    const auto tree = kernel.snapshot(KernelView::Tree).value();
+    const auto binding = std::find_if(graph.bindings.begin(), graph.bindings.end(), [](const auto& row) {
+        return row.binding.key.name == ai::materialsKey && row.binding.state == BindingState::Published;
+    });
+    CHECK(binding != graph.bindings.end() && binding->managedProvider && binding->provider == active.instance);
+    CHECK(binding->consumers.size() == (harness ? 2u : 1u));
+    std::optional<InstanceSnapshot> leaf;
+    for (const auto& consumer : binding->consumers) {
+        const auto row = std::find_if(tree.instances.begin(), tree.instances.end(), [&](const auto& entry) {
+            return entry.instance == consumer.instance;
+        });
+        CHECK(consumer.managed && row != tree.instances.end() && row->state == InstanceState::Active);
+        CHECK(row->epoch == consumer.epoch && !consumer.activeCalls);
+        if (!row->parent.valid()) continue;
+        CHECK(!leaf);
+        leaf = *row;
+    }
+    CHECK(leaf.has_value() == harness);
+    if (prior) CHECK(leaf && leaf->instance == prior->instance && leaf->parent == prior->parent && leaf->epoch > prior->epoch);
+    if (leaf) std::cout << "MAT connection=" << leaf->instance.value() << " parent=" << leaf->parent.value()
+                        << " epoch=" << leaf->epoch << " provider=" << active.instance.value() << std::endl;
+    return leaf;
+}
+
 /** @brief 以用户实际可见的管理器审阅样本，保留当次影响范围。 */
 ui::ExtensionPreview review(Workbench& bench, const QString& path)
 {
@@ -134,10 +163,26 @@ void cancelWhileBusy(Workbench& bench, const Active& previous, const QString& pa
 }
 
 /** @brief 候选失败时同时检查宿主终态与底层错误，避免把预检拒绝误当成已执行回退。 */
-host::OperationSnapshot replace(Workbench& bench, const ui::ExtensionPreview& preview, bool success)
+host::OperationSnapshot replace(Workbench& bench, const ui::ExtensionPreview& preview, const Active& current, bool success)
 {
+    Promise<void> release;
+    std::optional<Task<void>> held;
+    if (success) held = current.reader.invoke([&](ai::MaterialToolPort&) { return release.task(); });
     const auto task = bench.extensionControls()->installReviewed(preview);
     const auto operation = bench.activeOperation();
+    if (held) {
+        // 在审阅后才出现的调用也必须阻塞换版。跨越多个宿主轮询周期后释放租约。
+        QEventLoop loop;
+        QTimer::singleShot(60, &loop, &QEventLoop::quit);
+        loop.exec();
+        const auto waiting = bench.lifecycle()->inspect(moduleId);
+        const bool blocked = !task.isReady() && !held->isReady();
+        CHECK(release.resolve());
+        completed(*held);
+        CHECK(blocked && waiting.hasValue() && waiting.value().update == host::UpdateState::Waiting);
+        CHECK(waiting.value().generation == current.generation);
+        std::cout << "MAT waitingAfterReview=1 released=1" << std::endl;
+    }
     if (!operation) completed(task);
     CHECK(operation && operation->request.action == host::Action::Update);
     const auto receipt = bench.lifecycle()->completion(operation->id).value();
@@ -154,6 +199,7 @@ host::OperationSnapshot replace(Workbench& bench, const ui::ExtensionPreview& pr
     if (!success) {
         CHECK(final.error && final.error->code == ErrorCode::ActivationFailed && final.error->operation.valid());
         CHECK(!final.error->causes.empty() && final.error->causes.front().code == ErrorCode::ActivationFailed);
+        CHECK(final.error->causes.front().message == "materials fixture activation rejected");
     }
     return final;
 }
@@ -221,8 +267,9 @@ void exercise(Workbench& bench, const QDir& samples, const QString& step, bool h
     const auto source = harness ? mountOwner(*kernel) : nullptr;
     mountSubscription(*kernel);
     if (step == "reopen") {
-        inspect(bench, b, b);
+        const auto reopened = inspect(bench, b, b);
         read(*kernel, source.get(), "reopen");
+        inspectBindings(*kernel, reopened, harness);
         return;
     }
     CHECK(step == "live");
@@ -233,19 +280,22 @@ void exercise(Workbench& bench, const QDir& samples, const QString& step, bool h
         completed(controls->installReviewed(consumer));
     }
     const auto first = read(*kernel, source.get(), "first");
+    const auto oldBinding = inspectBindings(*kernel, previous, harness);
     const auto next = review(bench, archive("next"));
     CHECK(!next.item.pending && !next.waitingForIdle && next.installedHash == a.packageHash);
-    CHECK(next.impactFingerprint.size() == 64 && next.affectedInstances.size() >= (harness ? 3 : 2));
+    CHECK(next.impactFingerprint.size() == 64 && next.affectedInstances.size() == (harness ? 3 : 2));
     cancelWhileBusy(bench, previous, archive("next"), next);
     const auto checkOldGrant = awaitRevocation(*kernel, source, "grant-first", first);
-    replace(bench, review(bench, archive("next")), true);
+    replace(bench, review(bench, archive("next")), previous, true);
     checkOldGrant();
     const auto current = inspect(bench, b, b);
     CHECK(bench.lifecycle()->inspect(moduleId).value().update == host::UpdateState::Applied);
     CHECK(current.generation != previous.generation && current.instance != previous.instance && current.dll != previous.dll);
     CHECK(!previous.reader.withService([](ai::MaterialToolPort&) {}).hasValue());
     CHECK(pid == QCoreApplication::applicationPid() && kernel == bench.kernel && session == bench.session);
+    CHECK(!settled(controls->installReviewed(next))->hasValue());
     const auto second = read(*kernel, source.get(), "next", &first);
+    const auto newBinding = inspectBindings(*kernel, current, harness, oldBinding);
     const auto downgrade = review(bench, archive("first"));
     CHECK(downgrade.impactFingerprint.isEmpty() && !downgrade.waitingForIdle && downgrade.installedHash == b.packageHash);
     const auto broken = package("failed", "0.6.2");
@@ -253,7 +303,7 @@ void exercise(Workbench& bench, const QDir& samples, const QString& step, bool h
     CHECK(failure.installedHash == b.packageHash && failure.sha256 == broken.packageHash && failure.impactFingerprint.size() == 64);
     const auto revision = session->snapshot().value().coordinator.desiredRevision;
     const auto checkNextGrant = awaitRevocation(*kernel, source, "grant-next", second);
-    const auto failed = replace(bench, failure, false);
+    const auto failed = replace(bench, failure, current, false);
     checkNextGrant();
     const auto restored = inspect(bench, b, b);
     CHECK(bench.lifecycle()->inspect(moduleId).value().update == host::UpdateState::Failed);
@@ -262,6 +312,7 @@ void exercise(Workbench& bench, const QDir& samples, const QString& step, bool h
     CHECK(session->snapshot().value().coordinator.desiredRevision == revision);
     recovery(bench, failed, current, restored);
     read(*kernel, source.get(), "restored", &second);
+    inspectBindings(*kernel, restored, harness, newBinding);
 }
 } // namespace pilot
 

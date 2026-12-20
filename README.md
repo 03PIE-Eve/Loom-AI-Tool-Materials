@@ -12,3 +12,5 @@ cmake --build --preset msvc-release
 ctest --preset msvc-release --no-tests=error
 cmake --build --preset msvc-release --target loom_ai_tool_materials_package
 ```
+
+See [Windows replacement verification](docs/design.md#复验) for the required host revision, the migration boundary and isolated fixtures.

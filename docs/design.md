@@ -16,3 +16,14 @@
 - 在隔离 Windows 档案中，经工作台管理器审阅和确认。先检查 0.5.0 到 A 的重开边界，再对 A → B 检查影响范围、忙时等待与取消、过期确认和空闲后提交。保持原 PID、Kernel 和工作区会话。
 - 装入正式 Harness 0.18.0，使用测试资料所有者提供合成快照，独立核对代次、旧引用、旧动作和新授权读取。不启动模型或连接推理服务。
 - 让候选在激活阶段明确失败，检查失败回执、恢复代服务和消费者、目录和工作区一致性。再以新进程核对持久选择。验证副本使用同一契约 9。真实模型与长稳继续暂缓。
+
+### 复验
+
+使用 [工作台 #147](https://github.com/03PIE-Eve/Loom/pull/147) 的独立订阅重绑能力。两包契约一致只代表可以请求换版，普通 2.2.4 宿主遇到 Harness 的动态子树时仍会拒绝。试点只对本服务启用空闲换版，Harness 0.18.0 的 DLL 保持不变。正在读取时等待调用结束。已准备但尚未完成审批的旧票据随旧代撤回，迟到的确认和旧代动作不能进入新工具。
+
+1. 开发分支运行 `gh workflow run release-artifacts.yml --ref 03pie/materials-hot-update`，或提交指向 `main` 的 PR。使用只读的 [Windows 构建流程](../.github/workflows/release-artifacts.yml)，不运行发行暂存。主构建只产出 A 和发行清单。
+2. 本地复验使用新的 Windows x64 检出，准备 Git、Python、PowerShell 7、CMake 和 Ninja。按工作流中的精确提交将 Loom 和 AI Contracts 分别检出到 `loom` 与 `contracts`，把同次构建的 `plugin-release-assets` 解压到 `release`。在仓库根目录执行 `pwsh -NoProfile -File tests/hot_update/verify.ps1`。脚本在临时目录安装指定的 MSVC、Qt 和 SDK。正式包与预装角色使用固定版本及摘要。
+3. 分别用直接消费者和叠加正式 Harness 的两个随机档案执行 `migrate`、`live` 和 `reopen`。测试程序在进程内核对 DLL 实际路径和摘要，审阅后新增的在途调用也必须让换版等待。`live` 不重启工作台。重开后重新建立测试资料所有者，继续核对 B 的真实读取。
+4. 从 `materials-evidence` 下载 `build.json`、`roles.json`、`plugin-release.json` 和 `results.txt`。两组各有三条 `MAT PASS`。同组 `live` 的 PID 一致，A 和 B 的 DLL 摘要不同。故障后 B 的摘要不变、实例号变化。Harness 材料连接应保留实例和父节点，激活代次递增。每次成功读取仅核销一次。B、故障候选以及测试资料均不会上传为发行附件。
+
+版本号 0.6.1、0.6.2 仅标记本次测试构件，不表示相应版本已经正式发布。后续调整正式版本应同步调整试点的版本对和验收断言。完整结果见 [Loom 验收记录](https://github.com/03PIE-Eve/Loom/blob/03pie/plugin-management/docs/materials-hot-update.md)。

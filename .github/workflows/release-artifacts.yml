@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: 03PIE-Eve/Loom
-          ref: 0d4dc8f7c1c6d0ecd3dc0a1665c8dfcf19ba78e55b893e305934235384b0db1f
+          ref: 06bdaafa13a2c659b44c9152df6d13ce6aabb823f1f40782e231cf2e708a86d7
           path: loom
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
