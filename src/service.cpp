@@ -1,3 +1,6 @@
+/** @file service.cpp
+ * @brief 只读取所有者批准的不可变快照，服务在一次实例激活期间有效。
+ */
 #include "service.hpp"
 #include <QCryptographicHash>
 #include <QTextCodec>
@@ -7,8 +10,10 @@ using namespace plugin_runtime;
 using namespace loom_ai::ports;
 
 namespace {
+/** @brief 工具代号随实例重新生成，兑换授权和资料存储由调用方管理。 */
 class MaterialReader final : public MaterialToolPort {
 public:
+    /** @brief 向消费者返回本代工具说明。 */
     ToolDescription describe() const override
     {
         const QJsonObject fields{{"materialId", QJsonObject{{"type", "string"}}}};
@@ -19,6 +24,7 @@ public:
              {"parameters", schema}}};
     }
 
+    /** @brief 在写入回复前验证取消、资料身份、内容摘要与文本编码。 */
     plugin_runtime::Task<void> read(Material snapshot, CancellationToken stop, std::shared_ptr<ToolReply> reply) override
     {
         if (stop.isCancellationRequested())
@@ -40,12 +46,8 @@ private:
 };
 }
 
-plugin_runtime::Task<void> activateMaterials(Context root)
+plugin_runtime::Task<void> activateMaterials(Context context)
 {
-    Runtime publisher([](Context ctx) {
-        auto published = ctx.provide<MaterialToolPort>({materialsKey}, std::make_shared<MaterialReader>());
-        return published.hasValue() ? completedTask() : failedTask(published.error());
-    }, {}, {ServiceOutput::of<MaterialToolPort>({materialsKey})});
-    auto child = root.inject(publisher);
-    return child.hasValue() ? completedTask() : failedTask(child.error());
+    auto published = context.provide<MaterialToolPort>({materialsKey}, std::make_shared<MaterialReader>());
+    return published.hasValue() ? completedTask() : failedTask(published.error());
 }
