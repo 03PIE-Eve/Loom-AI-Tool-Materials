@@ -84,7 +84,8 @@ namespace {
 /** @brief 两条读取路径都必须精确返回同一份资料和唯一引用。 */
 void verify(const ai::ToolReply& reply)
 {
-    CHECK(reply.text == QString::fromUtf8(sample().bytes) && reply.references == QStringList{sample().id});
+    CHECK(reply.text == QString::fromUtf8(sample().bytes));
+    CHECK(reply.references.size() == 1 && reply.references.front() == sample().id);
 }
 
 /** @brief 旧代动作使用全新的动作号，以便区分代号失效和日志去重。 */
@@ -134,7 +135,8 @@ QString runHarness(Kernel& kernel, Owner& owner, const QString& action, const QS
     ai::ActionReceipt receipt;
     CHECK(receipts.withService([&](ai::ActionReceiptPort& port) { receipt = port.lookup(input.runId, action); }).hasValue());
     CHECK(receipt.status == ai::ActionReceiptStatus::Completed && receipt.harnessApproved && receipt.ownerCheckout);
-    CHECK(receipt.generation == generation && receipt.references == reply->references);
+    CHECK(receipt.generation == generation && receipt.references.size() == 1);
+    CHECK(receipt.references.front() == reply->references.front());
     CHECK(!settled(submit(action, generation))->hasValue() && owner.prepared == before + 1 && owner.checkouts == before + 1);
     std::cout << "MAT harness=" << generation.toStdString() << " checkout=" << owner.checkouts
               << " staleRejected=" << (stale != nullptr) << " replayRejected=1" << std::endl;
