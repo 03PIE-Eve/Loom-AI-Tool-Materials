@@ -43,16 +43,13 @@ int main(int argc, char** argv)
     try {
         auto scheduler = std::make_shared<qt::QtScheduler>();
         Kernel kernel(scheduler);
-        auto runtime = kernel.registerPlugin("materials", activateMaterials).value();
+        auto runtime = kernel.registerPlugin("materials", activateMaterials, {}, materialOutputs()).value();
         auto first = kernel.mount(runtime).value();
         settle(first.whenActiveAfter());
         QString generation;
         std::optional<ServiceRef<MaterialToolPort>> retired;
         for (int iteration = 0; iteration < 2; ++iteration) {
-            QElapsedTimer publishTimer;
-            publishTimer.start();
-            while (!kernel.services().find<MaterialToolPort>({materialsKey}).hasValue() && publishTimer.elapsed() < 5000)
-                QCoreApplication::processEvents();
+            check(kernel.snapshot(KernelView::Tree).value().instances.size() == 1, "unexpected publishing child");
             auto binding = kernel.services().find<MaterialToolPort>({materialsKey});
             check(binding.hasValue(), "missing material tool");
             if (retired) check(!retired->withService([](MaterialToolPort&) {}).hasValue(), "old binding revived");
