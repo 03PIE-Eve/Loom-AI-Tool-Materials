@@ -237,7 +237,9 @@ void exercise(Workbench& bench, const QDir& samples, const QString& step, bool h
     CHECK(!next.item.pending && !next.waitingForIdle && next.installedHash == a.packageHash);
     CHECK(next.impactFingerprint.size() == 64 && next.affectedInstances.size() >= (harness ? 3 : 2));
     cancelWhileBusy(bench, previous, archive("next"), next);
+    const auto checkOldGrant = awaitRevocation(*kernel, source, "grant-first", first);
     replace(bench, review(bench, archive("next")), true);
+    checkOldGrant();
     const auto current = inspect(bench, b, b);
     CHECK(bench.lifecycle()->inspect(moduleId).value().update == host::UpdateState::Applied);
     CHECK(current.generation != previous.generation && current.instance != previous.instance && current.dll != previous.dll);
@@ -250,7 +252,9 @@ void exercise(Workbench& bench, const QDir& samples, const QString& step, bool h
     const auto failure = review(bench, archive("failed"));
     CHECK(failure.installedHash == b.packageHash && failure.sha256 == broken.packageHash && failure.impactFingerprint.size() == 64);
     const auto revision = session->snapshot().value().coordinator.desiredRevision;
+    const auto checkNextGrant = awaitRevocation(*kernel, source, "grant-next", second);
     const auto failed = replace(bench, failure, false);
+    checkNextGrant();
     const auto restored = inspect(bench, b, b);
     CHECK(bench.lifecycle()->inspect(moduleId).value().update == host::UpdateState::Failed);
     CHECK(!current.reader.withService([](ai::MaterialToolPort&) {}).hasValue());

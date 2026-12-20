@@ -24,6 +24,7 @@ struct Owner final : ai::MaterialSourcePort {
     QString grant;
     int prepared = 0;
     int checkouts = 0;
+    int revoked = 0;
 
     /** @brief 绑定运行、动作和摘要，拒绝提前传入正文。 */
     Result<QString> prepare(const QString& run, const QString& id, const ai::Material& meta) override
@@ -51,6 +52,7 @@ struct Owner final : ai::MaterialSourcePort {
     void discard(const QString& run, const QString& id, const QString& ticket) override
     {
         if (run == "pilot" && pending == id && ticket == id + "-ticket") {
+            ++revoked;
             pending.clear();
             grant.clear();
         }
@@ -115,16 +117,17 @@ QString runHarness(Kernel& kernel, Owner& owner, const QString& action, const QS
         });
     };
     const auto before = owner.checkouts;
-    CHECK(owner.prepared == before);
+    const auto prepared = owner.prepared;
+    CHECK(prepared == before + owner.revoked);
     if (stale) {
         CHECK(stale->harnessGeneration != generation);
         const auto denied = settled(submit(action + "-stale", stale->harnessGeneration));
         CHECK(!denied->hasValue() && denied->error().code == ErrorCode::ServiceRetiring);
-        CHECK(owner.prepared == before && owner.checkouts == before && events.isEmpty() && reply->text.isEmpty());
+        CHECK(owner.prepared == prepared && owner.checkouts == before && events.isEmpty() && reply->text.isEmpty());
     }
     const auto pending = submit(action, generation);
     CHECK(!pending.isReady() && !events.isEmpty() && events.back().kind == "approval_requested");
-    CHECK(owner.pending == action && owner.prepared == before + 1 && owner.checkouts == before);
+    CHECK(owner.pending == action && owner.prepared == prepared + 1 && owner.checkouts == before);
     owner.grant = action;
     bool accepted = false;
     CHECK(harness.withService([&](ai::HarnessPort& port) { accepted = port.answer(input.runId, action, true); }).hasValue());
@@ -137,12 +140,46 @@ QString runHarness(Kernel& kernel, Owner& owner, const QString& action, const QS
     CHECK(receipt.status == ai::ActionReceiptStatus::Completed && receipt.harnessApproved && receipt.ownerCheckout);
     CHECK(receipt.generation == generation && receipt.references.size() == 1);
     CHECK(receipt.references.front() == reply->references.front());
-    CHECK(!settled(submit(action, generation))->hasValue() && owner.prepared == before + 1 && owner.checkouts == before + 1);
+    CHECK(!settled(submit(action, generation))->hasValue() && owner.prepared == prepared + 1 && owner.checkouts == before + 1);
     std::cout << "MAT harness=" << generation.toStdString() << " checkout=" << owner.checkouts
               << " staleRejected=" << (stale != nullptr) << " replayRejected=1" << std::endl;
     return generation;
 }
 } // namespace
+
+std::function<void()> awaitRevocation(Kernel& kernel, const std::shared_ptr<Owner>& owner,
+                                      const QString& action, const Reading& current)
+{
+    if (!owner) return [] {};
+    const auto harness = kernel.services().find<ai::HarnessPort>({ai::harnessKey}).value();
+    const auto receipts = kernel.services().find<ai::ActionReceiptPort>({ai::actionReceiptsKey}).value();
+    const auto checkouts = owner->checkouts;
+    const auto revoked = owner->revoked;
+    auto metadata = sample();
+    metadata.bytes.clear();
+    auto reply = std::make_shared<ai::ToolReply>();
+    const auto pending = harness.invoke([&](ai::HarnessPort& port) {
+        const ai::RunInput input{"pilot", "read", {metadata.id}, {metadata}, {}};
+        ai::ToolAction request{"pilot", action, "read_material", current.harnessGeneration, {{"materialId", metadata.id}}};
+        return port.execute(input, request, [](const ai::PublicUpdate&) {}, reply);
+    });
+    CHECK(!pending.isReady() && owner->pending == action && owner->checkouts == checkouts);
+    // 资料所有者已经允许，Harness 尚未确认。换版后必须撤销未核销的旧授权。
+    owner->grant = action;
+    return [=] {
+        const auto result = settled(pending);
+        CHECK(!result->hasValue() && result->error().code == ErrorCode::OperationCancelled);
+        CHECK(owner->pending.isEmpty() && owner->grant.isEmpty() && owner->revoked == revoked + 1);
+        CHECK(owner->checkouts == checkouts && reply->text.isEmpty() && reply->references.isEmpty());
+        bool accepted = true;
+        CHECK(harness.withService([&](ai::HarnessPort& port) { accepted = port.answer("pilot", action, true); }).hasValue());
+        CHECK(!accepted);
+        ai::ActionReceipt receipt;
+        CHECK(receipts.withService([&](ai::ActionReceiptPort& port) { receipt = port.lookup("pilot", action); }).hasValue());
+        CHECK(receipt.status == ai::ActionReceiptStatus::Cancelled && !receipt.harnessApproved && !receipt.ownerCheckout);
+        std::cout << "MAT pending=" << action.toStdString() << " revoked=1 staleApprovalRejected=1" << std::endl;
+    };
+}
 
 Reading read(Kernel& kernel, Owner* owner, const QString& action, const Reading* stale)
 {
