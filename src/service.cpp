@@ -46,11 +46,6 @@ private:
 };
 }
 
-std::vector<ServiceOutput> materialOutputs()
-{
-    return {ServiceOutput::of<MaterialToolPort>({materialsKey})};
-}
-
 plugin_runtime::Task<void> activateMaterials(Context context)
 {
     auto published = context.provide<MaterialToolPort>({materialsKey}, std::make_shared<MaterialReader>());

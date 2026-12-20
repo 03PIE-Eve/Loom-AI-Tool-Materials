@@ -1,3 +1,6 @@
 add_executable(materials_contract_test material_test.cpp)
 target_link_libraries(materials_contract_test PRIVATE loom_ai_tool_materials_service PluginRuntime::Qt)
 add_test(NAME materials.contract COMMAND materials_contract_test)
+
+# 故障工厂只在显式请求试点包时构建，发行目标不依赖它。
+add_subdirectory(hot_update EXCLUDE_FROM_ALL)
