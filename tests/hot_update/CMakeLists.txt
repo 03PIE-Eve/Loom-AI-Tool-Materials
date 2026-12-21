@@ -4,7 +4,10 @@ function(materials_fixture target version)
         SOURCE "${PROJECT_SOURCE_DIR}/src/plugin.cpp"
         MODULE_ID org.loom.ai.tool.materials PLUGIN_ID loom.ai.tool.materials
         MODULE_VERSION "${version}")
-    set_target_properties(${target} PROPERTIES OUTPUT_NAME loom_ai_tool_materials)
+    # 两个版本沿用同名 DLL，分开 MSVC 并行链接写入的导入库和导出文件。
+    set_target_properties(${target} PROPERTIES
+        ARCHIVE_OUTPUT_NAME "${target}"
+        OUTPUT_NAME loom_ai_tool_materials)
     plugin_runtime_add_extension_package(${target}
         PACKAGE_JSON "${PROJECT_SOURCE_DIR}/package.json"
         README "${PROJECT_SOURCE_DIR}/README.md" CHANGELOG "${PROJECT_SOURCE_DIR}/CHANGELOG.md")
