@@ -78,7 +78,7 @@ foreach ($item in @(
 }
 
 $versions = "$test/versions.json"
-@{ 'runtime-logs' = '2.2.0'; 'workspace-extensions' = '2.2.0'; desktop = '2.2.7' } |
+@{ 'runtime-logs' = '2.2.0'; 'workspace-extensions' = '2.2.2'; desktop = '2.2.9' } |
     ConvertTo-Json | Set-Content $versions -Encoding utf8
 $lock = & "$loom/tools/prepare-default-plugins.ps1" -Versions $versions -OutputDirectory $packages -WorkbenchContract 9
 Copy-Item $lock "$evidence/roles.json"
