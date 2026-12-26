@@ -23,12 +23,13 @@ $packages = "$test/roles"
 $record = "$evidence/results.txt"
 $manifest = Get-Content "$root/release/plugin-release.json" -Raw | ConvertFrom-Json
 $archive = "$root/release/loom_ai_tool_materials.pluginpkg"
-if ($manifest.moduleId -cne 'org.loom.ai.tool.materials' -or $manifest.version -cne '0.6.0' -or
+$digest = (Get-FileHash $archive).Hash
+if ($manifest.moduleId -cne 'org.loom.ai.tool.materials' -or $manifest.version -cne '0.6.1' -or
     $manifest.asset.name -cne 'loom_ai_tool_materials.pluginpkg' -or $manifest.workbenchContract -cne '9' -or
-    $manifest.asset.sha256 -ine (Get-FileHash $archive).Hash -or @(Get-ChildItem "$root/release").Count -ne 2) {
+    $manifest.asset.sha256 -ine $digest -or @(Get-ChildItem "$root/release").Count -ne 2) {
     throw 'Candidate release mismatch'
 }
-Copy-Item $archive "$samples/first.pluginpkg"
+Copy-Item $archive "$samples/next.pluginpkg"
 Copy-Item "$root/release/plugin-release.json" $evidence
 $roleSdk = & "$loom/tools/install-extension-sdk.ps1" -Directory $test
 $sdk = $roleSdk.Path
@@ -47,6 +48,7 @@ $env:LOOM_AI_CONTRACTS = "$test/ai"
 $compilerPath = $env:Path
 $env:Path = "$qt/bin;$sdk/bin;$compilerPath"
 @{
+    candidateSha256 = $digest
     materials = (git -C $root rev-parse HEAD)
     loom = (git -C $loom rev-parse HEAD)
     contracts = (git -C "$root/contracts" rev-parse HEAD)
@@ -61,14 +63,13 @@ try {
     cmake -S contracts -B build/contract-build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$sdk;$qt"
     cmake --install build/contract-build --prefix "$env:LOOM_AI_CONTRACTS"
     cmake --preset msvc-release
-    cmake --build --preset msvc-release --parallel 3 --target materials_next_package materials_failed_package
-    foreach ($name in 'next','failed') {
-        Copy-Item "build/msvc-release/tests/hot_update/materials_$name.pluginpkg" "$samples/$name.pluginpkg"
-    }
+    cmake --build --preset msvc-release --parallel 3 --target materials_failed_package
+    Copy-Item 'build/msvc-release/tests/hot_update/materials_failed.pluginpkg' "$samples/failed.pluginpkg"
 } finally { Pop-Location }
 
 foreach ($item in @(
     @('old', 'Loom-AI-Tool-Materials', '0.5.0', 'loom_ai_tool_materials', '13f9a18e25ed8c942e59760a4085c2ad6d370a9ed509643d79187d8f1e09f875'),
+    @('first', 'Loom-AI-Tool-Materials', '0.6.0', 'loom_ai_tool_materials', 'b41b9ac03fadd9cb77ff1de7a1c1e4c53d54641358144a738ce4093d4ac65053'),
     @('harness', 'Loom-AI-Harness', '0.18.0', 'loom_ai_harness', '670ca73e439e73945c7b806f17957efca3278520b4f1369b1b8292cf542e2210')
 )) {
     $url = "https://github.com/03PIE-Eve/$($item[1])/releases/download/v$($item[2])/$($item[3]).pluginpkg"
@@ -77,9 +78,11 @@ foreach ($item in @(
     if ((Get-FileHash $file).Hash -ine $item[4]) { throw "Digest mismatch for $url" }
 }
 
-$versions = "$test/versions.json"
-@{ 'runtime-logs' = '2.2.0'; 'workspace-extensions' = '2.2.2'; desktop = '2.2.9' } |
-    ConvertTo-Json | Set-Content $versions -Encoding utf8
+if ((Get-FileHash "$samples/next.pluginpkg").Hash -cne $digest) { throw 'Candidate bytes changed' }
+Get-ChildItem "$samples/*.pluginpkg" | Sort-Object Name | ForEach-Object {
+    (Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant() + '  ' + $_.Name
+} | Set-Content "$evidence/SHA256SUMS" -Encoding utf8
+$versions = "$loom/tests/platform_update/default-versions.json"
 $lock = & "$loom/tools/prepare-default-plugins.ps1" -Versions $versions -OutputDirectory $packages -WorkbenchContract 9
 Copy-Item $lock "$evidence/roles.json"
 $env:Path = "$qt/bin;$compilerPath"
@@ -95,11 +98,14 @@ try {
 } finally { Pop-Location }
 
 $env:Path = "$runtime;$qt/bin;$compilerPath"
-foreach ($mode in 'direct','harness') {
-    $profileName = 'Materials-' + [guid]::NewGuid().ToString('N')
-    foreach ($step in 'migrate','live','reopen') {
-        Write-Host "MAT starting $mode $step"
-        & $probe $samples $profileName $step $mode | Tee-Object -FilePath $record -Append
-        if ($LASTEXITCODE -ne 0) { throw "Failure at $mode $step" }
+foreach ($round in 1..3) {
+    $outputLog = if ($round -eq 1) { $record } else { "$evidence/repeat-$round.txt" }
+    foreach ($mode in 'direct','harness') {
+        $profileName = 'Materials-' + [guid]::NewGuid().ToString('N')
+        foreach ($step in 'migrate','live','reopen') {
+            Write-Host "MAT round=$round starting $mode $step"
+            & $probe $samples $profileName $step $mode | Tee-Object -FilePath $outputLog -Append
+            if ($LASTEXITCODE -ne 0) { throw "Failure at $mode $step" }
+        }
     }
 }
